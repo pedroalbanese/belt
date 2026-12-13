@@ -1,6 +1,3 @@
-// ============================================================
-// bign/belt/belt.go
-// ============================================================
 package belt
 
 import (
@@ -18,7 +15,7 @@ func (k KeySizeError) Error() string {
 }
 
 type beltCipher struct {
-	ks [224]byte
+	ks [32]byte
 }
 
 func NewCipher(key []byte) (cipher.Block, error) {
@@ -54,150 +51,92 @@ func (c *beltCipher) Decrypt(dst, src []byte) {
 	c.decrypt(dst, src)
 }
 
-func (cc *beltCipher) encrypt(out, in []byte) {
-	var a, b, c, d, e uint32
-	a = getu32(in[0:])
-	b = getu32(in[4:])
-	c = getu32(in[8:])
-	d = getu32(in[12:])
-
-	ks := cc.ks
-	var key uint32
-
-	for i := uint32(0); i < 8; i++ {
-		key = getu32(ks[4*KIdx[i][0]:])
-		b ^= G(a+key, 5)
-
-		key = getu32(ks[4*KIdx[i][1]:])
-		c ^= G(d+key, 21)
-
-		key = getu32(ks[4*KIdx[i][2]:])
-		a = a - G(b+key, 13)
-
-		key = getu32(ks[4*KIdx[i][3]:])
-		e = G(b+c+key, 21) ^ (i + 1)
-		b += e
-		c -= e
-
-		key = getu32(ks[4*KIdx[i][4]:])
-		d += G(c+key, 13)
-
-		key = getu32(ks[4*KIdx[i][5]:])
-		b ^= G(a+key, 21)
-
-		key = getu32(ks[4*KIdx[i][6]:])
-		c ^= G(d+key, 5)
-
-		a, b = b, a
-		c, d = d, c
-		b, c = c, b
-	}
-
-	putu32(out[0:], b)
-	putu32(out[4:], d)
-	putu32(out[8:], a)
-	putu32(out[12:], c)
-}
-
-// decrypt: inverso literal do encrypt.
-//
-// O encrypt escreve Y = b ‖ d ‖ a ‖ c (estado APÓS os swaps).
-// O decrypt lê Y como a,b,c,d = b_enc, d_enc, a_enc, c_enc.
-//
-// Passo 1: desfazer a permutação da saída para obter o estado
-//          PÓS-swaps do encrypt na ordem (a,b,c,d):
-//          a_enc = c, b_enc = a, c_enc = d, d_enc = b
-//
-// Passo 2: desfazer os swaps. O encrypt aplica S1∘S2∘S3 na ordem
-//          S1(a↔b), S2(c↔d), S3(b↔c). A permutação total é
-//          P = S3∘S2∘S1. O inverso é P⁻¹ = S1∘S2∘S3, que em
-//          sequência é: b,c=c,b ; c,d=d,c ; a,b=b,a.
-//
-// Passo 3: desfazer os passos 9→1 com as operações aritméticas
-//          invertidas (⊞↔⊟, XOR permanece) e as chaves na ordem
-//          inversa KIdx[j][6..0], com j = 7-i.
-func (cc *beltCipher) decrypt(out, in []byte) {
-	var a, b, c, d, e uint32
-	a = getu32(in[0:])
-	b = getu32(in[4:])
-	c = getu32(in[8:])
-	d = getu32(in[12:])
-
-	// Passo 1: desfaz a permutação da saída Y = b ‖ d ‖ a ‖ c
-	a, b, c, d = c, a, d, b
-
-	ks := cc.ks
-
-	for i := uint32(0); i < 8; i++ {
-		j := 7 - i
-		var key uint32
-
-		// Passo 2: desfaz os swaps (P⁻¹ = S1∘S2∘S3 em ordem S3,S2,S1)
-		b, c = c, b
-		c, d = d, c
-		a, b = b, a
-
-		// inverso do passo 9: c ^= G5(d + k6)
-		key = getu32(ks[4*KIdx[j][6]:])
-		c ^= G(d+key, 5)
-
-		// inverso do passo 8: b ^= G21(a + k5)
-		key = getu32(ks[4*KIdx[j][5]:])
-		b ^= G(a+key, 21)
-
-		// inverso do passo 7: d -= G13(c + k4)
-		key = getu32(ks[4*KIdx[j][4]:])
-		d -= G(c+key, 13)
-
-		// inverso do passo 4: e = G21(b+c+k3)^(j+1); b -= e; c += e
-		key = getu32(ks[4*KIdx[j][3]:])
-		e = G(b+c+key, 21) ^ (j + 1)
-		b -= e
-		c += e
-
-		// inverso do passo 3: a += G13(b + k2)
-		key = getu32(ks[4*KIdx[j][2]:])
-		a = a + G(b+key, 13)
-
-		// inverso do passo 2: c ^= G21(d + k1)
-		key = getu32(ks[4*KIdx[j][1]:])
-		c ^= G(d+key, 21)
-
-		// inverso do passo 1: b ^= G5(a + k0)
-		key = getu32(ks[4*KIdx[j][0]:])
-		b ^= G(a+key, 5)
-	}
-
-	// Passo 3: saída X = a ‖ b ‖ c ‖ d
-	putu32(out[0:], a)
-	putu32(out[4:], b)
-	putu32(out[8:], c)
-	putu32(out[12:], d)
-}
-
 func (c *beltCipher) expandKey(k []byte) {
-	var base [32]byte
 	switch len(k) {
 	case 16:
-		for i := 0; i < 16; i++ {
-			base[i] = k[i]
-			base[i+16] = k[i]
-		}
+		copy(c.ks[:16], k)
+		copy(c.ks[16:], k)
 	case 24:
-		for i := 0; i < 24; i++ {
-			base[i] = k[i]
+		copy(c.ks[:24], k)
+		for i := 0; i < 4; i++ {
+			c.ks[24+i] = k[i] ^ k[i+4] ^ k[i+8]
 		}
-		for i := 24; i < 32; i++ {
-			base[i] = k[i-24] ^ k[i-20] ^ k[i-16]
+		for i := 0; i < 4; i++ {
+			c.ks[28+i] = k[i+12] ^ k[i+16] ^ k[i+20]
 		}
 	case 32:
-		for i := 0; i < 32; i++ {
-			base[i] = k[i]
-		}
+		copy(c.ks[:], k)
 	}
-	for i := 0; i < 224; i++ {
-		c.ks[i] = base[i%32]
+}
+
+func (c *beltCipher) encrypt(out, in []byte) {
+	inBlock := [4]uint32{
+		getu32(in[0:]), getu32(in[4:]), getu32(in[8:]), getu32(in[12:]),
 	}
+	key := [8]uint32{
+		getu32(c.ks[0:]), getu32(c.ks[4:]), getu32(c.ks[8:]), getu32(c.ks[12:]),
+		getu32(c.ks[16:]), getu32(c.ks[20:]), getu32(c.ks[24:]), getu32(c.ks[28:]),
+	}
+
+	a, b, cc, d := inBlock[0], inBlock[1], inBlock[2], inBlock[3]
+	var e uint32
+
+	for i := 0; i < 8; i++ {
+		b ^= G(a+key[KeyIndex[i][0]], 5)
+		cc ^= G(d+key[KeyIndex[i][1]], 21)
+		a = a - G(b+key[KeyIndex[i][2]], 13)
+		e = G(b+cc+key[KeyIndex[i][3]], 21) ^ uint32(i+1)
+		b += e
+		cc -= e
+		d += G(cc+key[KeyIndex[i][4]], 13)
+		b ^= G(a+key[KeyIndex[i][5]], 21)
+		cc ^= G(d+key[KeyIndex[i][6]], 5)
+
+		a, b = b, a
+		cc, d = d, cc
+		b, cc = cc, b
+	}
+
+	outBlock := [4]uint32{b, d, a, cc}
+	putu32(out[0:], outBlock[0])
+	putu32(out[4:], outBlock[1])
+	putu32(out[8:], outBlock[2])
+	putu32(out[12:], outBlock[3])
+}
+
+func (c *beltCipher) decrypt(out, in []byte) {
+	inBlock := [4]uint32{
+		getu32(in[0:]), getu32(in[4:]), getu32(in[8:]), getu32(in[12:]),
+	}
+	key := [8]uint32{
+		getu32(c.ks[0:]), getu32(c.ks[4:]), getu32(c.ks[8:]), getu32(c.ks[12:]),
+		getu32(c.ks[16:]), getu32(c.ks[20:]), getu32(c.ks[24:]), getu32(c.ks[28:]),
+	}
+
+	a, b, cc, d := inBlock[0], inBlock[1], inBlock[2], inBlock[3]
+	var e uint32
+
+	for i := 7; i >= 0; i-- {
+		b ^= G(a+key[KeyIndex[i][6]], 5)
+		cc ^= G(d+key[KeyIndex[i][5]], 21)
+		a = a - G(b+key[KeyIndex[i][4]], 13)
+		e = G(b+cc+key[KeyIndex[i][3]], 21) ^ uint32(i+1)
+		b += e
+		cc -= e
+		d += G(cc+key[KeyIndex[i][2]], 13)
+		b ^= G(a+key[KeyIndex[i][1]], 21)
+		cc ^= G(d+key[KeyIndex[i][0]], 5)
+
+		a, b = b, a
+		cc, d = d, cc
+		a, d = d, a
+	}
+
+	outBlock := [4]uint32{cc, a, d, b}
+	putu32(out[0:], outBlock[0])
+	putu32(out[4:], outBlock[1])
+	putu32(out[8:], outBlock[2])
+	putu32(out[12:], outBlock[3])
 }
 
 func inexactOverlap(x, y []byte) bool {
