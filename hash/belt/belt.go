@@ -1,7 +1,7 @@
 package belt
 
 import (
-    "hash"
+	"hash"
 )
 
 /*
@@ -11,15 +11,16 @@ import (
 
 // New returns a new hash.Hash computing the BELT checksum
 func New() hash.Hash {
-    return newDigest()
+	return newDigest()
 }
 
 // Sum returns the BELT checksum of the data.
 func Sum(data []byte) (sum [Size]byte) {
-    h := New()
-    h.Write(data)
-    hashed := h.Sum(nil)
+	h := New()
+	h.Write(data)
+	hashed := h.Sum(nil)
 
-    copy(sum[:], hashed[:Size])
-    return
+	copy(sum[:], hashed[:Size])
+	return
 }
+
